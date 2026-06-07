@@ -1,0 +1,2430 @@
+<!doctype html>
+<html lang="ka">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Alte University - აირჩიე გზა</title>
+    <link rel="icon" href="ion.png" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module">
+      import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+      import {
+        initializeAppCheck,
+        ReCaptchaV3Provider,
+      } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
+      import {
+        getAuth,
+        createUserWithEmailAndPassword,
+        signInWithEmailAndPassword,
+        sendEmailVerification,
+        sendPasswordResetEmail,
+        updatePassword,
+        reauthenticateWithCredential,
+        EmailAuthProvider,
+        onAuthStateChanged,
+        signOut,
+        reload,
+      } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+      import {
+        getDatabase,
+        ref,
+        set,
+        get,
+        push,
+        onValue,
+        off,
+        serverTimestamp,
+        update,
+        remove,
+      } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+      const firebaseConfig = {
+        apiKey: "AIzaSyAWVV8Q9VXQ1Wys3XfxzfpDSHHjKPTIwwk",
+        authDomain: "alte-edu.firebaseapp.com",
+        databaseURL: "https://alte-edu-default-rtdb.firebaseio.com",
+        projectId: "alte-edu",
+        storageBucket: "alte-edu.firebasestorage.app",
+        messagingSenderId: "690105122141",
+        appId: "1:690105122141:web:0c65d0d5d38b014e8c3cb4",
+        measurementId: "G-YKSXM5VBYL",
+      };
+      // App Check runs only on the real (deployed) domain, where reCAPTCHA v3
+      // works. On localhost / file:// we skip it to avoid reCAPTCHA/debug-token
+      // errors. NOTE: keep App Check enforcement "Unenforced" in the Firebase
+      // Console while developing locally, otherwise local reads will be blocked.
+      const isLocalEnv =
+        location.hostname === "localhost" ||
+        location.hostname === "127.0.0.1" ||
+        location.protocol === "file:";
+      const app = initializeApp(firebaseConfig);
+      if (!isLocalEnv) {
+        initializeAppCheck(app, {
+          provider: new ReCaptchaV3Provider(
+            "6LdiTRAtAAAAABPHQl4pDqmIQ0KdVgTY7Zf6skF0",
+          ),
+          isTokenAutoRefreshEnabled: true,
+        });
+      }
+      const auth = getAuth(app);
+      const db = getDatabase(app);
+      window._fb = {
+        auth,
+        db,
+        ref,
+        set,
+        get,
+        push,
+        onValue,
+        off,
+        serverTimestamp,
+        update,
+        remove,
+        createUserWithEmailAndPassword,
+        signInWithEmailAndPassword,
+        sendEmailVerification,
+        sendPasswordResetEmail,
+        updatePassword,
+        reauthenticateWithCredential,
+        EmailAuthProvider,
+        onAuthStateChanged,
+        signOut,
+        reload,
+      };
+      onAuthStateChanged(auth, async (fbUser) => {
+        if (fbUser) {
+          await reload(fbUser).catch(() => {});
+          const snap = await get(ref(db, `users/${fbUser.uid}`));
+          let profile = snap.val();
+          if (!profile) {
+            profile = {
+              uid: fbUser.uid,
+              name: fbUser.displayName || fbUser.email.split("@")[0],
+              email: fbUser.email,
+              role: "student",
+              alteVerified: false,
+              banned: false,
+              muted: false,
+              joinedAt: new Date().toISOString(),
+            };
+            await set(ref(db, `users/${fbUser.uid}`), profile);
+          }
+          profile.emailVerified = fbUser.emailVerified;
+          window.onFirebaseUser(profile);
+        } else {
+          window.onFirebaseUser(null);
+        }
+      });
+    </script>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <!-- EMAIL VERIFY GATE -->
+    <div class="verify-gate-overlay" id="emailVerifyGate" style="display: none">
+      <div class="verify-gate-box">
+        <div class="icon">📧</div>
+        <h2 data-i18n="verifyGateTitle">ელ-ფოსტის დადასტურება</h2>
+        <p data-i18n="verifyGateDesc">
+          სისტემაში შესასვლელად დაადასტურეთ ელ-ფოსტა. სავერიფიკაციო ბმული
+          გამოგეგზავნათ:
+        </p>
+        <div class="email-highlight" id="gateEmailDisplay"></div>
+        <p
+          style="margin-bottom: 20px; font-size: 13px"
+          data-i18n="verifyGateHint"
+        >
+          შეამოწმეთ Inbox და Spam ფოლდერი. ბმულზე დაჭერის შემდეგ დააჭირეთ ქვემოთ
+          ღილაკს.
+        </p>
+        <button
+          class="btn btn-primary"
+          style="width: 100%; margin-bottom: 12px"
+          onclick="checkEmailVerified()"
+          data-i18n="verifyGateBtn"
+        >
+          ✅ დავადასტურე, გაგრძელება
+        </button>
+        <button
+          class="btn btn-ghost"
+          style="width: 100%; margin-bottom: 12px"
+          onclick="resendVerificationEmail()"
+          data-i18n="resendBtn"
+        >
+          📤 კოდის ხელახლა გაგზავნა
+        </button>
+        <button
+          class="btn btn-danger btn-sm"
+          style="width: 100%"
+          onclick="handleLogout()"
+          data-i18n="otherAccountBtn"
+        >
+          ← სხვა ანგარიშით შესვლა
+        </button>
+      </div>
+    </div>
+
+    <div
+      class="sidebar-backdrop"
+      id="sidebarBackdrop"
+      onclick="closeSidebar()"
+    ></div>
+    <div class="app-layout">
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-inner">
+          <div class="sidebar-logo">
+            <div class="logo-mark">
+              <img style="height: 27px" src="alte.png" alt="alte" />
+            </div>
+            <div class="logo-text">
+              Alte University<span data-i18n="portalLabel">აირჩიე გზა</span>
+            </div>
+          </div>
+          <div class="sidebar-nav-scroll">
+          <div class="nav-section">
+            <div class="nav-label" data-i18n="navMain">მთავარი</div>
+            <div
+              class="nav-item active"
+              data-section="home"
+              onclick="navigate('home')"
+            >
+              <span class="nav-icon">🏠</span
+              ><span data-i18n="navHome">დაფა</span>
+            </div>
+            <div
+              class="nav-item"
+              data-section="matcher"
+              onclick="navigate('matcher')"
+            >
+              <span class="nav-icon">🧠</span
+              ><span data-i18n="navMatcher">AI ფაკულტეტის შერჩევა</span>
+            </div>
+            <div
+              class="nav-item"
+              data-section="talkfuture"
+              onclick="navigate('talkfuture')"
+            >
+              <span class="nav-icon">💬</span
+              ><span data-i18n="navTalkFuture">სამომავლო ჩატი</span>
+            </div>
+          </div>
+          <div class="nav-section">
+            <div class="nav-label" data-i18n="navCommunity">საზოგადოება</div>
+            <div
+              class="nav-item"
+              data-section="community"
+              onclick="navigate('community')"
+            >
+              <span class="nav-icon">🌐</span
+              ><span data-i18n="navHub">საზოგადოების ჰაბი</span>
+            </div>
+            <div
+              class="nav-item"
+              data-section="initiatives"
+              onclick="navigate('initiatives')"
+            >
+              <span class="nav-icon">🗳️</span
+              ><span data-i18n="navInitiatives">სტუდენტური ინიციატივები</span>
+            </div>
+            <div
+              class="nav-item"
+              id="blogNavItem"
+              data-section="blog"
+              onclick="navigate('blog')"
+            >
+              <span class="nav-icon">📰</span
+              ><span data-i18n="navBlog">სიახლეები</span>
+            </div>
+            <div
+              class="nav-item"
+              data-section="vacancies"
+              onclick="navigate('vacancies')"
+            >
+              <span class="nav-icon">💼</span
+              ><span data-i18n="navVacancies">ვაკანსიები</span>
+            </div>
+            <div
+              class="nav-item"
+              data-section="calendar"
+              onclick="navigate('calendar')"
+            >
+              <span class="nav-icon">📅</span
+              ><span data-i18n="navCalendar">კალენდარი</span>
+            </div>
+            <div
+              class="nav-item"
+              data-section="notifications"
+              onclick="navigate('notifications')"
+              id="notificationsNavItem"
+            >
+              <span class="nav-icon nav-icon-bell"
+                ><img src="bell-icon.png" alt="" class="nav-bell-img"
+              /></span>
+              <span data-i18n="navNotifications">შეტყობინებები</span
+              ><span
+                class="nav-badge"
+                id="notifNavBadge"
+                style="display: none"
+                >0</span
+              >
+            </div>
+            <div
+              class="nav-item"
+              data-section="exchange"
+              onclick="navigate('exchange')"
+            >
+              <span class="nav-icon">🌍</span
+              ><span data-i18n="navExchange">გაცვლითი პროგრამები</span>
+            </div>
+            <div
+              class="nav-item"
+              data-section="shop"
+              onclick="navigate('shop')"
+            >
+              <span class="nav-icon">🛍️</span
+              ><span data-i18n="navShop">მაღაზია</span>
+            </div>
+            <div
+              class="nav-item"
+              data-section="leaderboard"
+              onclick="navigate('leaderboard')"
+            >
+              <span class="nav-icon">🏆</span
+              ><span data-i18n="navLeaderboard">ლიდერბორდი</span>
+            </div>
+          </div>
+          <div class="nav-section">
+            <div class="nav-label" data-i18n="navCampus">კამპუსი</div>
+            <div class="nav-item" data-section="map" onclick="navigate('map')">
+              <span class="nav-icon">🗺️</span
+              ><span data-i18n="navMap">კამპუსის რუკა</span>
+            </div>
+            <div
+              class="nav-item"
+              data-section="verify"
+              onclick="navigate('verify')"
+            >
+              <span class="nav-icon">✅</span
+              ><span data-i18n="navVerify">ვერიფიკაცია</span>
+            </div>
+            <div
+              class="nav-item"
+              data-section="feedback"
+              onclick="navigate('feedback')"
+            >
+              <span class="nav-icon">📮</span
+              ><span data-i18n="navFeedback">გამოხმაურება</span>
+            </div>
+          </div>
+          <div class="nav-section" id="adminNavSection" style="display: none">
+            <div class="nav-label" data-i18n="navAdmin">ადმინი</div>
+            <div
+              class="nav-item"
+              data-section="admin"
+              onclick="navigate('admin')"
+            >
+              <span class="nav-icon">⚙️</span
+              ><span data-i18n="navAdminPanel">ადმინ პანელი</span
+              ><span class="nav-badge" id="adminInitBadge" style="display: none"
+                >!</span
+              >
+            </div>
+          </div>
+          </div>
+          <div class="sidebar-footer">
+            <div
+              id="sidebarUser"
+              class="user-pill clickable"
+              onclick="handleUserPillClick()"
+            >
+              <div class="user-avatar" id="sbAvatarEl">
+                <span id="sbAvatarText">?</span>
+                <img
+                  id="sbAvatarImg"
+                  src=""
+                  alt=""
+                  style="
+                    display: none;
+                    width: 14%;
+                    height: 5%;
+                    object-fit: cover;
+                    border-radius: 50%;
+                    position: absolute;
+                  "
+                />
+              </div>
+              <div class="user-info">
+                <div class="user-name" id="sbNameEl" data-i18n="notLoggedIn">
+                  შესვლა არ მომხდარა
+                </div>
+                <div class="user-role" id="sbRoleEl" data-i18n="clickToLogin">
+                  შესასვლელად დააჭირეთ
+                </div>
+              </div>
+              <button
+                class="user-logout"
+                id="sbLogoutBtn"
+                title="გამოსვლა"
+                onclick="handleLogout(event)"
+              >
+                ⏻
+              </button>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <div class="main-content">
+        <header class="topbar">
+          <button class="menu-toggle" onclick="toggleSidebar()">☰</button>
+          <button
+            class="btn btn-ghost btn-sm"
+            id="topBarBackBtn"
+            onclick="goBack()"
+            style="gap: 6px; padding: 6px 12px; flex-shrink: 0; display: none"
+          >
+            ← უკან
+          </button>
+          <div class="page-title" id="pageTitle" data-i18n="navHome">დაფა</div>
+          <div class="topbar-actions">
+            <div class="lang-toggle">
+              <button
+                class="lang-btn active"
+                id="langBtnKa"
+                onclick="setLang('ka')"
+              >
+                GE
+              </button>
+              <div class="lang-divider"></div>
+              <button class="lang-btn" id="langBtnEn" onclick="setLang('en')">
+                EN
+              </button>
+            </div>
+            <button
+              class="coin-pill"
+              id="topCoinPill"
+              onclick="navigate('shop')"
+              title="ქოინები"
+              style="display: none"
+            >
+              <span class="coin-pill-icon">🪙</span>
+              <span class="coin-pill-amount" id="topCoinAmount">0</span>
+            </button>
+            <button
+              class="streak-pill"
+              id="topStreakPill"
+              onclick="navigate('shop')"
+              title="ზედიზედ დღეები"
+              style="display: none"
+            >
+              <span class="streak-pill-icon">🔥</span>
+              <span class="streak-pill-amount" id="topStreakAmount">0</span>
+            </button>
+            <button
+              class="btn btn-ghost btn-sm notif-top-btn"
+              onclick="navigate('notifications')"
+              id="topNotifBtn"
+              title="შეტყობინებები"
+              style="position: relative; display: none"
+            >
+              <img src="bell-icon.png" alt="" class="nav-bell-img top-bell-img" />
+              <span class="notif-dot" id="topNotifDot" style="display: none"></span>
+            </button>
+            <button
+              class="btn btn-ghost btn-sm"
+              onclick="handleTopAuthBtn()"
+              id="topAuthBtn"
+              data-i18n="loginBtn"
+            >
+              შესვლა
+            </button>
+          </div>
+        </header>
+
+        <div class="page-content" style="background-color: white">
+          <!-- HOME -->
+          <section class="section active" id="sec-home">
+            <div
+              id="homeStoriesWrap"
+              class="stories-bar-wrap"
+              style="display: none"
+            >
+              <div class="stories-bar" id="homeStoriesBar"></div>
+            </div>
+            <div class="hero-card">
+              <h1
+                id="heroGreeting"
+                style="color: var(--glass)"
+                data-i18n="heroTitle"
+              >
+                კეთილი იყოს თქვენი მობრძანება Alte University-ში 🎓
+              </h1>
+              <p data-i18n="heroDesc">
+                თქვენი სრული სასწავლო პორტალი. აღმოაჩინეთ ფაკულტეტები,
+                დაუკავშირდით საზოგადოებას, შეისწავლეთ კამპუსი და დაგეგმეთ
+                მომავალი.
+              </p>
+              <div style="display: flex; gap: 12px; flex-wrap: wrap">
+                <button
+                  class="btn btn-primary"
+                  onclick="navigate('matcher')"
+                  data-i18n="findFacultyBtn"
+                >
+                  🧠 ჩემი ფაკულტეტის პოვნა
+                </button>
+                <button
+                  class="btn btn-ghost"
+                  onclick="navigate('initiatives')"
+                  data-i18n="sendInitiativeBtn"
+                >
+                  🗳️ ინიციატივის გაგზავნა
+                </button>
+              </div>
+            </div>
+            <div class="bento bento-2" style="margin-bottom: 28px">
+              <div class="card">
+                <div class="card-title" data-i18n="upcomingEvents">
+                  📅 მოახლოებული ღონისძიებები
+                </div>
+                <div class="card-subtitle" data-i18n="dontMiss">
+                  გამოტოვება არ ღირს
+                </div>
+                <div id="homeEvents" class="home-events-scroll">
+                  <div
+                    style="color: var(--text2); font-size: 14px"
+                    data-i18n="noEventsYet"
+                  >
+                    ღონისძიებები ჯერ არ არის.
+                  </div>
+                </div>
+                <button
+                  class="btn btn-ghost btn-sm"
+                  style="margin-top: 10px; width: 100%"
+                  onclick="navigate('calendar')"
+                  data-i18n="viewFullCalendar"
+                >
+                  📅 სრული კალენდარი →
+                </button>
+              </div>
+              <div class="card">
+                <div class="card-title" data-i18n="quickActions">
+                  🚀 სწრაფი მოქმედებები
+                </div>
+                <div class="card-subtitle" data-i18n="startDirectly">
+                  პირდაპირ დაიწყეთ
+                </div>
+                <div
+                  style="
+                    display: flex;
+                    flex-direction: column;
+                    gap: 10px;
+                    margin-top: 4px;
+                  "
+                >
+                  <button
+                    class="btn btn-ghost"
+                    style="justify-content: flex-start"
+                    onclick="navigate('matcher')"
+                    data-i18n="quickMatcher"
+                  >
+                    🧠 AI ფაკულტეტის შერჩევა
+                  </button>
+                  <button
+                    class="btn btn-ghost"
+                    style="justify-content: flex-start"
+                    onclick="navigate('initiatives')"
+                    data-i18n="quickInitiatives"
+                  >
+                    🗳️ სტუდენტური ინიციატივები
+                  </button>
+                  <button
+                    class="btn btn-ghost"
+                    style="justify-content: flex-start"
+                    onclick="navigate('blog')"
+                    data-i18n="quickBlog"
+                  >
+                    📰 სიახლეების წაკითხვა
+                  </button>
+                  <button
+                    class="btn btn-ghost"
+                    style="justify-content: flex-start"
+                    onclick="navigate('map')"
+                    data-i18n="quickMap"
+                  >
+                    🗺️ კამპუსის რუკის გამოკვლევა
+                  </button>
+                  <button
+                    class="btn btn-ghost"
+                    style="justify-content: flex-start"
+                    onclick="navigate('verify')"
+                    data-i18n="quickVerify"
+                  >
+                    ✅ სტუდენტის სტატუსის ვერიფიკაცია
+                  </button>
+                  <button
+                    class="btn btn-ghost"
+                    style="justify-content: flex-start"
+                    onclick="navigate('calendar')"
+                    data-i18n="quickCalendar"
+                  >
+                    📅 ღონისძიებების კალენდარი
+                  </button>
+                  <button
+                    class="btn btn-ghost"
+                    style="justify-content: flex-start"
+                    onclick="navigate('vacancies')"
+                    data-i18n="quickVacancies"
+                  >
+                    💼 ვაკანსიები
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div
+              id="homeSponsorsWrap"
+              class="sponsors-banner"
+              style="display: none; margin-bottom: 28px"
+            >
+              <div class="sponsors-banner-head">
+                <div class="sponsors-badge">🤝</div>
+                <div>
+                  <div class="sponsors-banner-title" data-i18n="sponsorsTitle">
+                    ჩვენი პარტნიორები
+                  </div>
+                  <div
+                    class="sponsors-banner-sub"
+                    data-i18n="sponsorsSubtitle"
+                  >
+                    მათ მხარდაჭერას ვემადლიერებით
+                  </div>
+                </div>
+              </div>
+              <div id="homeSponsorsTrack" class="sponsors-track"></div>
+            </div>
+            <div
+              style="
+                margin-bottom: 16px;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                flex-wrap: wrap;
+                gap: 12px;
+              "
+            >
+              <div>
+                <h2
+                  style="
+                    font-family: &quot;Syne&quot;, sans-serif;
+                    font-size: 22px;
+                    font-weight: 800;
+                    margin-bottom: 4px;
+                  "
+                  data-i18n="latestNews"
+                >
+                  📰 უახლესი სიახლეები
+                </h2>
+                <p
+                  style="font-size: 13px; color: var(--text2)"
+                  data-i18n="officialUpdates"
+                >
+                  Alte University-ის ოფიციალური განახლებები
+                </p>
+              </div>
+              <button
+                class="btn btn-ghost btn-sm"
+                onclick="navigate('blog')"
+                data-i18n="allPosts"
+              >
+                ყველა პოსტი →
+              </button>
+            </div>
+            <div
+              id="homeBlogFeed"
+              class="blog-feed"
+              style="margin-bottom: 32px"
+            >
+              <div
+                style="
+                  color: var(--text2);
+                  font-size: 14px;
+                  text-align: center;
+                  padding: 24px;
+                "
+                data-i18n="loading"
+              >
+                სიახლეები იტვირთება...
+              </div>
+            </div>
+          </section>
+
+          <!-- PROFILE -->
+          <section class="section" id="sec-profile">
+            <div class="section-header">
+              <h2 data-i18n="profileTitle">👤 ჩემი პროფილი</h2>
+              <p data-i18n="profileDesc">პერსონალური ინფორმაციის მართვა</p>
+            </div>
+            <div id="profileContent">
+              <div class="auth-gate">
+                <div class="gate-icon">🔐</div>
+                <h3 data-i18n="loginRequired">შესვლა საჭიროა</h3>
+                <button
+                  class="btn btn-primary"
+                  onclick="showAuthModal()"
+                  data-i18n="loginRegister"
+                >
+                  შესვლა / რეგისტრაცია
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- AI MATCHER -->
+          <section class="section" id="sec-matcher">
+            <div class="section-header">
+              <h2 data-i18n="matcherTitle">🧠 AI ფაკულტეტის შერჩევა</h2>
+              <p data-i18n="matcherDesc">
+                მოგვიყევით თქვენს შესახებ და ჩვენი AI შემოგთავაზებთ ყველაზე
+                შესაფერის ფაკულტეტებს.
+              </p>
+            </div>
+            <div style="margin-bottom: 16px">
+              <span class="claude-badge" data-i18n="geminiPowered"
+                >✨ Gemini AI-ის მხარდაჭერით</span
+              >
+            </div>
+            <div class="bento bento-2">
+              <div class="card">
+                <div class="card-title" data-i18n="yourProfile">
+                  თქვენი პროფილი
+                </div>
+                <div class="card-subtitle" data-i18n="fillForRec">
+                  შეავსეთ თქვენი მონაცემები AI-ის რეკომენდაციებისთვის
+                </div>
+                <div class="form-group">
+                  <label class="form-label" data-i18n="hobbiesLabel"
+                    >ჰობი და ინტერესები</label
+                  >
+                  <div class="tag-input-wrap" id="hobbiesWrap">
+                    <input
+                      type="text"
+                      id="hobbiesInput"
+                      data-i18n-placeholder="hobbiesPlaceholder"
+                      placeholder="ჰობი შეიყვანეთ და დააჭირეთ Enter..."
+                      onkeydown="addTag(event, 'hobbiesWrap', 'hobbies')"
+                    />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" data-i18n="skillsLabel"
+                    >უნარები</label
+                  >
+                  <div class="tag-input-wrap" id="skillsWrap">
+                    <input
+                      type="text"
+                      id="skillsInput"
+                      data-i18n-placeholder="skillsPlaceholder"
+                      placeholder="უნარი შეიყვანეთ და დააჭირეთ Enter..."
+                      onkeydown="addTag(event, 'skillsWrap', 'skills')"
+                    />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" data-i18n="describeSelf"
+                    >აღწერეთ საკუთარი თავი</label
+                  >
+                  <textarea
+                    class="form-input"
+                    id="descInput"
+                    data-i18n-placeholder="descPlaceholder"
+                    placeholder="მე ვარ კრეატიული მოაზროვნე..."
+                  ></textarea>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" data-i18n="workStyleLabel"
+                    >სასურველი სამუშაო სტილი</label
+                  >
+                  <select class="form-select" id="workStyleInput">
+                    <option value="" data-i18n="selectOption">
+                      აირჩიეთ...
+                    </option>
+                    <option value="hands-on" data-i18n="practical">
+                      პრაქტიკული
+                    </option>
+                    <option value="analytical" data-i18n="analytical">
+                      ანალიტიკური
+                    </option>
+                    <option value="creative" data-i18n="creative">
+                      კრეატიული
+                    </option>
+                    <option value="social" data-i18n="social">სოციალური</option>
+                    <option value="technical" data-i18n="technical">
+                      ტექნიკური
+                    </option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" data-i18n="langPrefLabel"
+                    >სასურველი ენა</label
+                  >
+                  <select class="form-select" id="langPrefInput">
+                    <option value="" data-i18n="noPreference">
+                      გამოკლება არ არის
+                    </option>
+                    <option value="Georgian" data-i18n="georgian">
+                      ქართული
+                    </option>
+                    <option value="English" data-i18n="english">
+                      ინგლისური
+                    </option>
+                  </select>
+                </div>
+                <button
+                  class="btn btn-primary"
+                  style="width: 100%"
+                  onclick="runMatcher()"
+                  id="matcherBtn"
+                  data-i18n="analyzeBtn"
+                >
+                  ✨ ანალიზი და შეთავაზება
+                </button>
+              </div>
+              <div class="card" id="matcherResultCol" style="min-height: 300px">
+                <div class="card-title" data-i18n="results">შედეგები</div>
+                <div class="card-subtitle" data-i18n="geminiPowered2">
+                  Gemini AI-ის მხარდაჭერით
+                </div>
+                <div id="matcherResults">
+                  <div class="auth-gate" style="padding: 40px 20px">
+                    <div class="gate-icon">🎓</div>
+                    <h3 data-i18n="readyToRecommend">
+                      მზად ვართ შეთავაზებისთვის
+                    </h3>
+                    <p data-i18n="fillAndClick">
+                      შეავსეთ პროფილი და დააჭირეთ ღილაკს.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TALK FUTURE -->
+          <section class="section" id="sec-talkfuture">
+            <div class="section-header">
+              <h2 data-i18n="talkFutureTitle">💬 სამომავლო ჩატი</h2>
+              <p data-i18n="talkFutureDesc">
+                ესაუბრეთ AI-ს, რომელიც სხვადასხვა პროფესიის წარმომადგენლებს
+                ასახავს.
+              </p>
+            </div>
+            <div style="margin-bottom: 16px">
+              <span class="claude-badge" data-i18n="geminiPowered"
+                >✨ Gemini AI-ის მხარდაჭერით</span
+              >
+            </div>
+            <div class="card" style="margin-bottom: 20px">
+              <div class="card-title" data-i18n="chooseProfession">
+                პროფესიის არჩევა
+              </div>
+              <div class="card-subtitle" data-i18n="chooseWhoToTalkTo">
+                აირჩიეთ, ვისთან გსურთ საუბარი
+              </div>
+              <div class="profession-grid" id="professionGrid"></div>
+              <div id="selectedProfBadge" style="display: none">
+                <div style="display: flex; align-items: center; gap: 10px">
+                  <span
+                    style="color: var(--text2); font-size: 13px"
+                    data-i18n="talkingTo"
+                    >საუბარი:</span
+                  >
+                  <span class="badge badge-blue" id="selectedProfName"></span>
+                  <button
+                    class="btn btn-ghost btn-sm"
+                    onclick="clearProfession()"
+                    data-i18n="change"
+                  >
+                    შეცვლა
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div
+              class="card"
+              id="futureChat"
+              style="padding: 0; overflow: hidden"
+            >
+              <div class="chat-wrap">
+                <div class="chat-messages" id="futureChatMessages">
+                  <div
+                    style="
+                      text-align: center;
+                      color: var(--text3);
+                      font-size: 13px;
+                      padding: 40px 20px;
+                    "
+                    data-i18n="chooseProfFirst"
+                  >
+                    ჯერ პროფესია აირჩიეთ ⬆️
+                  </div>
+                </div>
+                <div class="chat-input-bar">
+                  <input
+                    type="text"
+                    id="futureInput"
+                    data-i18n-placeholder="futureInputPlaceholder"
+                    placeholder="შეკითხვა სამუშაოზე, ანაზღაურებაზე..."
+                    onkeydown="if (event.key === 'Enter') sendFutureMsg();"
+                    disabled
+                  />
+                  <button
+                    class="chat-send"
+                    onclick="sendFutureMsg()"
+                    id="futureSendBtn"
+                    disabled
+                    data-i18n="sendBtn"
+                  >
+                    გაგზავნა
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- COMMUNITY -->
+          <section class="section" id="sec-community">
+            <div class="section-header">
+              <h2 data-i18n="communityTitle">🌐 საზოგადოების ჰაბი</h2>
+              <p data-i18n="communityDesc">
+                დაუკავშირდით სტუდენტებს, გაუზიარეთ გამოცდილება.
+              </p>
+            </div>
+            <div id="communityGate" class="auth-gate">
+              <div class="gate-icon">🔐</div>
+              <h3 data-i18n="joinCommunity">შედით საზოგადოებაში</h3>
+              <p data-i18n="communityExclusive">
+                საზოგადოების ჰაბი ექსკლუზიურია რეგისტრირებული
+                მომხმარებლებისთვის.
+              </p>
+              <button
+                class="btn btn-primary"
+                onclick="showAuthModal()"
+                data-i18n="loginRegister"
+              >
+                შესვლა / რეგისტრაცია
+              </button>
+            </div>
+            <div id="communityContent" style="display: none">
+              <div class="bento bento-2">
+                <div class="card" style="padding: 0; overflow: hidden">
+                  <div style="padding: 20px 20px 0">
+                    <div class="card-title" data-i18n="studentChat">
+                      💬 სტუდენტური ჩატი
+                    </div>
+                    <div class="card-subtitle" data-i18n="communityDiscussions">
+                      საზოგადოების განხილვები
+                    </div>
+                  </div>
+                  <div class="chat-wrap" style="border: none; height: 460px">
+                    <div class="chat-messages" id="communityMessages"></div>
+                    <div class="chat-input-bar">
+                      <input
+                        type="text"
+                        id="communityInput"
+                        data-i18n-placeholder="shareSomethingPlaceholder"
+                        placeholder="გაუზიარეთ რამე..."
+                        onkeydown="
+                          if (event.key === 'Enter') sendCommunityMsg();
+                        "
+                      />
+                      <button
+                        class="chat-send"
+                        onclick="sendCommunityMsg()"
+                        data-i18n="sendBtn"
+                      >
+                        გაგზავნა
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 16px">
+                  <div class="card">
+                    <div class="card-title" data-i18n="members">👥 წევრები</div>
+                    <div
+                      id="membersList"
+                      style="
+                        display: flex;
+                        flex-direction: column;
+                        gap: 10px;
+                        margin-top: 12px;
+                      "
+                    ></div>
+                  </div>
+                  <div class="card" id="exclusiveCard" style="display: none">
+                    <div class="card-title" data-i18n="verifiedZone">
+                      🌟 ვერიფიცირებული სტუდენტების ზონა
+                    </div>
+                    <div class="card-subtitle" data-i18n="exclusiveContent">
+                      ექსკლუზიური კონტენტი @alte.edu.ge სტუდენტებისთვის
+                    </div>
+                    <div style="margin-top: 12px" id="exclusivePosts"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- INITIATIVES -->
+          <section class="section" id="sec-initiatives">
+            <div class="section-header">
+              <h2 data-i18n="initiativesTitle">🗳️ სტუდენტური ინიციატივები</h2>
+              <p data-i18n="initiativesDesc">
+                ვერიფიცირებულ სტუდენტებს შეუძლიათ ღონისძიების ინიციატივის
+                გაგზავნა.
+              </p>
+            </div>
+            <div id="initiativeGate" style="display: none">
+              <div class="auth-gate">
+                <div class="gate-icon">🎓</div>
+                <h3 data-i18n="verificationRequired">ვერიფიკაცია საჭიროა</h3>
+                <p data-i18n="initiativesNeedVerify">
+                  ინიციატივებისთვის საჭიროა @alte.edu.ge-ს ვერიფიკაცია.
+                </p>
+                <div
+                  style="
+                    display: flex;
+                    gap: 12px;
+                    flex-wrap: wrap;
+                    justify-content: center;
+                  "
+                >
+                  <button
+                    class="btn btn-primary"
+                    onclick="showAuthModal()"
+                    data-i18n="loginRegister"
+                  >
+                    შესვლა / რეგისტრაცია
+                  </button>
+                  <button
+                    class="btn btn-ghost"
+                    onclick="navigate('verify')"
+                    data-i18n="verifyBtn"
+                  >
+                    ✅ ვერიფიკაცია
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div id="initiativeCompose" style="display: none">
+              <div class="initiative-compose">
+                <div
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 12px;
+                    margin-bottom: 18px;
+                  "
+                >
+                  <div class="initiative-avatar" id="initComposeAvatar">?</div>
+                  <div>
+                    <div
+                      style="font-size: 14px; font-weight: 700"
+                      id="initComposeName"
+                      data-i18n="student"
+                    >
+                      სტუდენტი
+                    </div>
+                    <div
+                      style="font-size: 12px; color: var(--text3)"
+                      data-i18n="newInitiative"
+                    >
+                      ახალი ინიციატივის გაგზავნა
+                    </div>
+                  </div>
+                </div>
+                <div class="bento bento-2" style="gap: 14px">
+                  <div class="form-group" style="margin-bottom: 0">
+                    <label class="form-label" data-i18n="initiativeNameLabel"
+                      >ინიციატივის სახელი *</label
+                    >
+                    <input
+                      type="text"
+                      class="form-input"
+                      id="initTitle"
+                      data-i18n-placeholder="initiativeNamePlaceholder"
+                      placeholder="მაგ. საფეხბურთო ჩემპიონატი"
+                    />
+                  </div>
+                  <div class="form-group" style="margin-bottom: 0">
+                    <label class="form-label" data-i18n="categoryLabel"
+                      >კატეგორია</label
+                    >
+                    <select class="form-select" id="initCategory">
+                      <option value="sport" data-i18n="catSport">
+                        ⚽ სპორტული
+                      </option>
+                      <option value="cultural" data-i18n="catCultural">
+                        🎭 კულტურული
+                      </option>
+                      <option value="academic" data-i18n="catAcademic">
+                        📚 აკადემიური
+                      </option>
+                      <option value="social" data-i18n="catSocial">
+                        🤝 სოციალური
+                      </option>
+                      <option value="other" data-i18n="catOther">
+                        🌟 სხვა
+                      </option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-group" style="margin-top: 14px">
+                  <label class="form-label" data-i18n="descriptionLabel"
+                    >აღწერა *</label
+                  >
+                  <textarea
+                    class="form-input"
+                    id="initDesc"
+                    data-i18n-placeholder="initiativeDescPlaceholder"
+                    placeholder="დეტალურად აღწერეთ ღონისძიება..."
+                    style="min-height: 90px"
+                  ></textarea>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" data-i18n="preferredDate"
+                    >სასურველი თარიღი (არასავალდებულო)</label
+                  >
+                  <input type="date" class="form-input" id="initDate" />
+                </div>
+                <button
+                  class="btn btn-primary"
+                  onclick="submitInitiative()"
+                  style="width: 100%"
+                  data-i18n="submitInitiativeBtn"
+                >
+                  🗳️ ინიციატივის გაგზავნა
+                </button>
+              </div>
+            </div>
+            <div
+              id="initiativeFeed"
+              class="initiative-feed"
+              style="display: none"
+            ></div>
+          </section>
+
+          <!-- BLOG -->
+          <section class="section" id="sec-blog">
+            <div class="section-header">
+              <h2 data-i18n="blogTitle">📰 სიახლეები</h2>
+              <p data-i18n="blogDesc">Alte University-ის ოფიციალური ბლოგი.</p>
+            </div>
+            <div id="blogComposerWrap" style="display: none">
+              <div class="blog-composer">
+                <div class="blog-composer-header">
+                  <div class="blog-author-avatar">A</div>
+                  <div>
+                    <div style="font-size: 14px; font-weight: 700">
+                      Alte Admin <span class="blog-admin-badge">ADMIN</span>
+                    </div>
+                    <div
+                      style="font-size: 12px; color: var(--text3)"
+                      data-i18n="createNewPost"
+                    >
+                      ახალი პოსტის შექმნა
+                    </div>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" data-i18n="titleLabel"
+                    >სათაური *</label
+                  >
+                  <input
+                    type="text"
+                    class="form-input"
+                    id="blogTitle"
+                    data-i18n-placeholder="postTitlePlaceholder"
+                    placeholder="პოსტის სათაური..."
+                  />
+                </div>
+                <div class="form-group" style="margin-bottom: 8px">
+                  <label class="form-label" data-i18n="descriptionLabel"
+                    >აღწერა *</label
+                  >
+                  <textarea
+                    class="form-input"
+                    id="blogDesc"
+                    data-i18n-placeholder="postDescPlaceholder"
+                    placeholder="დაწერეთ პოსტის შინაარსი..."
+                    style="min-height: 120px"
+                  ></textarea>
+                </div>
+                <div class="media-preview-strip" id="mediaPreviewStrip"></div>
+                <div class="blog-compose-actions">
+                  <label
+                    class="media-upload-label"
+                    for="blogMediaInput"
+                    data-i18n="addPhoto"
+                    >🖼️ ფოტოს დამატება</label
+                  >
+                  <label
+                    class="media-upload-label"
+                    for="blogVideoInput"
+                    data-i18n="addVideo"
+                    >🎬 ვიდეოს დამატება</label
+                  >
+                  <input
+                    type="file"
+                    id="blogMediaInput"
+                    accept="image/*"
+                    multiple
+                    style="display: none"
+                    onchange="handleMediaUpload(event, 'image')"
+                  />
+                  <input
+                    type="file"
+                    id="blogVideoInput"
+                    accept="video/*"
+                    style="display: none"
+                    onchange="handleMediaUpload(event, 'video')"
+                  />
+                  <button
+                    class="btn btn-primary"
+                    onclick="publishBlogPost()"
+                    style="margin-left: auto"
+                    data-i18n="publishBtn"
+                  >
+                    📤 გამოქვეყნება
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div id="blogPollsFeed" class="blog-feed" style="margin-bottom: 16px"></div>
+            <div id="blogFeed" class="blog-feed">
+              <div
+                style="
+                  color: var(--text2);
+                  font-size: 14px;
+                  text-align: center;
+                  padding: 40px;
+                "
+                data-i18n="postsLoading"
+              >
+                პოსტები იტვირთება...
+              </div>
+            </div>
+          </section>
+
+          <!-- VACANCIES -->
+          <section class="section" id="sec-vacancies">
+            <div class="section-header">
+              <h2 data-i18n="vacanciesTitle">💼 ვაკანსიები</h2>
+              <p data-i18n="vacanciesDesc">
+                Alte University-ის ვერიფიცირებული სტუდენტებისთვის.
+              </p>
+            </div>
+            <div id="vacancyAdminCompose" style="display: none">
+              <div class="card" style="margin-bottom: 20px">
+                <div class="card-title" data-i18n="createVacancy">
+                  ახალი ვაკანსიის გამოქვეყნება
+                </div>
+                <div class="form-group">
+                  <label class="form-label" data-i18n="vacancyTitleLabel">სათაური *</label>
+                  <input type="text" class="form-input" id="vacancyTitle" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" data-i18n="descriptionLabel">აღწერა *</label>
+                  <textarea class="form-input" id="vacancyDesc" style="min-height: 80px"></textarea>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" data-i18n="vacancyDeadlineLabel">ვადა</label>
+                  <input type="date" class="form-input" id="vacancyDeadline" />
+                </div>
+                <button class="btn btn-primary" style="width: 100%" onclick="publishVacancy()" data-i18n="publishVacancyBtn">
+                  💼 გამოქვეყნება
+                </button>
+              </div>
+            </div>
+            <div id="vacanciesList" class="vacancies-list"></div>
+          </section>
+
+          <!-- CALENDAR -->
+          <section class="section" id="sec-calendar">
+            <div class="section-header">
+              <h2 data-i18n="calendarTitle">📅 ღონისძიებების კალენდარი</h2>
+              <p data-i18n="calendarDesc">მომავალი და ჩატარებული ღონისძიებები.</p>
+            </div>
+            <div class="calendar-toolbar">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="calendarChangeMonth(-1)" aria-label="Previous month">‹</button>
+              <h3 class="calendar-month-label" id="calendarMonthLabel"></h3>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="calendarChangeMonth(1)" aria-label="Next month">›</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="calendarGoToday()" data-i18n="calendarToday">დღეს</button>
+            </div>
+            <div id="calendarGrid" class="month-calendar"></div>
+            <div id="calendarDayPanel" class="calendar-day-panel"></div>
+          </section>
+
+          <!-- NOTIFICATIONS -->
+          <section class="section" id="sec-notifications">
+            <div class="section-header">
+              <h2 data-i18n="notificationsTitle">🔔 შეტყობინებები</h2>
+              <p data-i18n="notificationsDesc">სისტემური აქტივობები და განახლებები.</p>
+            </div>
+            <div id="notificationsGate" class="auth-gate" style="display: none">
+              <div class="gate-icon">🔐</div>
+              <h3 data-i18n="loginRequired">შესვლა საჭიროა</h3>
+              <button class="btn btn-primary" onclick="showAuthModal()" data-i18n="loginRegister">შესვლა / რეგისტრაცია</button>
+            </div>
+            <div id="notificationsInbox" style="display: none">
+              <div style="display: flex; justify-content: flex-end; margin-bottom: 12px">
+                <button class="btn btn-ghost btn-sm" onclick="markAllNotificationsRead()" data-i18n="markAllRead">ყველას წაკითხვა</button>
+              </div>
+              <div id="notificationsList" class="notifications-list"></div>
+            </div>
+          </section>
+
+          <!-- EXCHANGE PROGRAMS -->
+          <section class="section" id="sec-exchange">
+            <div class="section-header">
+              <h2 data-i18n="exchangeTitle">🌍 გაცვლითი პროგრამები</h2>
+              <p data-i18n="exchangeDesc">
+                საერთაშორისო შესაძლებლობები Alte University-ის სტუდენტებისთვის.
+              </p>
+            </div>
+            <div id="exchangeAdminCompose" style="display: none">
+              <div class="card" style="margin-bottom: 20px">
+                <div class="card-title" data-i18n="createExchange">
+                  ახალი გაცვლითი პროგრამის დამატება
+                </div>
+                <div class="form-group">
+                  <label class="form-label" data-i18n="exchangeNameLabel"
+                    >პროგრამის სახელი *</label
+                  >
+                  <input type="text" class="form-input" id="exchangeName" />
+                </div>
+                <div class="bento bento-2" style="gap: 10px">
+                  <div class="form-group">
+                    <label class="form-label" data-i18n="exchangeCountryLabel"
+                      >ქვეყანა / უნივერსიტეტი</label
+                    >
+                    <input
+                      type="text"
+                      class="form-input"
+                      id="exchangeCountry"
+                    />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" data-i18n="exchangeDeadlineLabel"
+                      >განაცხადის ვადა</label
+                    >
+                    <input type="date" class="form-input" id="exchangeDeadline" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" data-i18n="descriptionLabel"
+                    >აღწერა *</label
+                  >
+                  <textarea
+                    class="form-input"
+                    id="exchangeDesc"
+                    style="min-height: 90px"
+                  ></textarea>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" data-i18n="exchangeLinkLabel"
+                    >ბმული (განაცხადი)</label
+                  >
+                  <input
+                    type="url"
+                    class="form-input"
+                    id="exchangeLink"
+                    placeholder="https://..."
+                  />
+                </div>
+                <button
+                  class="btn btn-primary"
+                  style="width: 100%"
+                  onclick="addExchangeProgram()"
+                  data-i18n="publishExchangeBtn"
+                >
+                  🌍 დამატება
+                </button>
+              </div>
+            </div>
+            <div id="exchangeList" class="exchange-list"></div>
+          </section>
+
+          <!-- SHOP -->
+          <section class="section" id="sec-shop">
+            <div class="section-header">
+              <h2 data-i18n="shopTitle">🛍️ ქოინების მაღაზია</h2>
+              <p data-i18n="shopDesc">
+                გადაცვალე შენი ქოინები ბრენდირებულ ნივთებზე.
+              </p>
+            </div>
+            <div id="shopGate" class="auth-gate" style="display: none">
+              <div class="gate-icon">🔐</div>
+              <h3 data-i18n="loginRequired">შესვლა საჭიროა</h3>
+              <button
+                class="btn btn-primary"
+                onclick="showAuthModal()"
+                data-i18n="loginRegister"
+              >
+                შესვლა / რეგისტრაცია
+              </button>
+            </div>
+            <div id="shopNotVerified" class="auth-gate" style="display: none">
+              <div class="gate-icon">🎓</div>
+              <h3 data-i18n="shopNotVerifiedTitle">
+                მხოლოდ Alte-ვერიფიცირებულთათვის
+              </h3>
+              <p
+                style="color: var(--text2); max-width: 420px; margin: 0 auto 14px"
+                data-i18n="shopNotVerifiedDesc"
+              >
+                ქოინების დაგროვება და მაღაზია ხელმისაწვდომია მხოლოდ
+                Alte-ვერიფიცირებული სტუდენტებისთვის. გაიარე ვერიფიკაცია.
+              </p>
+              <button
+                class="btn btn-primary"
+                onclick="navigate('verify')"
+                data-i18n="goVerify"
+              >
+                ვერიფიკაციაზე გადასვლა
+              </button>
+            </div>
+            <div id="shopBody" style="display: none">
+              <div class="shop-balance-card">
+                <div class="shop-balance-left">
+                  <span class="shop-balance-icon">🪙</span>
+                  <div>
+                    <div
+                      class="shop-balance-label"
+                      data-i18n="yourCoins"
+                    >
+                      შენი ბალანსი
+                    </div>
+                    <div class="shop-balance-amount" id="shopCoinAmount">0</div>
+                  </div>
+                </div>
+                <div class="shop-balance-hints">
+                  <div class="shop-hint-line" data-i18n="earnCoinsHint">
+                    +10 ქოინი ყოველ დადასტურებულ ინიციატივაზე
+                  </div>
+                  <div class="shop-hint-line" data-i18n="dailyStreakHint">
+                    🔥 +1 ქოინი ყოველდღიური შესვლისთვის (streak)
+                  </div>
+                </div>
+              </div>
+              <div id="shopGrid" class="shop-grid"></div>
+              <div class="card" style="margin-top: 24px">
+                <div class="card-title" data-i18n="myOrders">
+                  📦 ჩემი შეკვეთები
+                </div>
+                <div id="shopOrdersList" style="margin-top: 12px"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- LEADERBOARD -->
+          <section class="section" id="sec-leaderboard">
+            <div class="section-header">
+              <h2 data-i18n="leaderboardTitle">🏆 ლიდერბორდი</h2>
+              <p data-i18n="leaderboardDesc">
+                ყველაზე აქტიური სტუდენტები ქოინების მიხედვით.
+              </p>
+            </div>
+            <div id="leaderboardGate" class="auth-gate" style="display: none">
+              <div class="gate-icon">🔐</div>
+              <h3 data-i18n="loginRequired">შესვლა საჭიროა</h3>
+              <button
+                class="btn btn-primary"
+                onclick="showAuthModal()"
+                data-i18n="loginRegister"
+              >
+                შესვლა / რეგისტრაცია
+              </button>
+            </div>
+            <div id="leaderboardBody" style="display: none">
+              <div id="leaderboardMyRank" class="lb-myrank"></div>
+              <div id="leaderboardList" class="lb-list"></div>
+            </div>
+          </section>
+
+          <!-- FEEDBACK -->
+          <section class="section" id="sec-feedback">
+            <div class="section-header">
+              <h2 data-i18n="feedbackTitle">📮 გამოხმაურება</h2>
+              <p data-i18n="feedbackDesc">
+                გაგვიზიარე შენი იდეა, შენიშვნა ან საჩივარი.
+              </p>
+            </div>
+            <div id="feedbackGate" class="auth-gate" style="display: none">
+              <div class="gate-icon">🔐</div>
+              <h3 data-i18n="loginRequired">შესვლა საჭიროა</h3>
+              <button
+                class="btn btn-primary"
+                onclick="showAuthModal()"
+                data-i18n="loginRegister"
+              >
+                შესვლა / რეგისტრაცია
+              </button>
+            </div>
+            <div id="feedbackBody" style="display: none">
+              <div class="card" style="max-width: 640px">
+                <div class="form-group">
+                  <label class="form-label" data-i18n="feedbackTypeLabel"
+                    >ტიპი</label
+                  >
+                  <select class="form-select" id="feedbackType">
+                    <option value="idea" data-i18n="feedbackTypeIdea">
+                      💡 იდეა
+                    </option>
+                    <option value="bug" data-i18n="feedbackTypeBug">
+                      🐞 ხარვეზი
+                    </option>
+                    <option value="complaint" data-i18n="feedbackTypeComplaint">
+                      ⚠️ საჩივარი
+                    </option>
+                    <option value="other" data-i18n="feedbackTypeOther">
+                      💬 სხვა
+                    </option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" data-i18n="feedbackTextLabel"
+                    >შენი გზავნილი *</label
+                  >
+                  <textarea
+                    class="form-input"
+                    id="feedbackText"
+                    style="min-height: 120px"
+                    data-i18n-placeholder="feedbackPlaceholder"
+                    placeholder="დაწერე აქ..."
+                  ></textarea>
+                </div>
+                <button
+                  class="btn btn-primary"
+                  style="width: 100%"
+                  onclick="submitFeedback()"
+                  data-i18n="feedbackSubmit"
+                >
+                  📮 გაგზავნა
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- MAP -->
+          <section class="section" id="sec-map">
+            <div class="section-header">
+              <h2 data-i18n="mapTitle">🗺️ ინტერაქტიული კამპუსის რუკა</h2>
+              <p data-i18n="mapDesc">შეისწავლეთ Alte University-ის კამპუსი.</p>
+            </div>
+            <div id="mapContainer" style="padding: 20px 0"></div>
+          </section>
+
+          <!-- VERIFY -->
+          <section class="section" id="sec-verify">
+            <div class="section-header">
+              <h2 data-i18n="verifyTitle">✅ სტუდენტის ვერიფიკაცია</h2>
+              <p data-i18n="verifyDesc">
+                დაადასტურეთ @alte.edu.ge ელ-ფოსტა სრული სტუდენტური სარგებლობის
+                განსაბლოკად.
+              </p>
+            </div>
+            <div class="bento bento-2">
+              <div class="card">
+                <div id="verifyStatus"></div>
+                <div class="card-title" data-i18n="verifyProcess">
+                  ვერიფიკაციის პროცესი
+                </div>
+                <div class="steps" id="verifySteps">
+                  <div class="step">
+                    <div class="step-connector">
+                      <div class="step-dot done" id="vstep1">✓</div>
+                      <div class="step-line"></div>
+                    </div>
+                    <div class="step-body">
+                      <h4 data-i18n="step1Title">ანგარიშის შექმნა</h4>
+                      <p data-i18n="step1Desc">
+                        დარეგისტრირდით ნებისმიერი ელ-ფოსტით
+                      </p>
+                    </div>
+                  </div>
+                  <div class="step">
+                    <div class="step-connector">
+                      <div class="step-dot" id="vstep2">2</div>
+                      <div class="step-line"></div>
+                    </div>
+                    <div class="step-body">
+                      <h4 data-i18n="step2Title">ელ-ფოსტის დადასტურება</h4>
+                      <p data-i18n="step2Desc">
+                        დაადასტურეთ registration email
+                      </p>
+                    </div>
+                  </div>
+                  <div class="step">
+                    <div class="step-connector">
+                      <div class="step-dot" id="vstep3">3</div>
+                    </div>
+                    <div class="step-body">
+                      <h4 data-i18n="step3Title">
+                        alte university - ს ვერიფიკაცია
+                      </h4>
+                      <p data-i18n="step3Desc">
+                        შეიყვანეთ თქვენი Alte University ელ-ფოსტა
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <div id="verifyForm" style="margin-top: 24px"></div>
+              </div>
+              <div class="card">
+                <div class="card-title" data-i18n="studentBenefits">
+                  🌟 სტუდენტური სარგებლობა
+                </div>
+                <div class="card-subtitle" data-i18n="whatUnlocks">
+                  რას განბლოკავთ ვერიფიკაციით
+                </div>
+                <div
+                  style="
+                    display: flex;
+                    flex-direction: column;
+                    gap: 12px;
+                    margin-top: 8px;
+                  "
+                >
+                  <div
+                    style="display: flex; gap: 12px; align-items: flex-start"
+                  >
+                    <span style="font-size: 20px">📚</span>
+                    <div>
+                      <div
+                        style="font-size: 14px; font-weight: 600"
+                        data-i18n="benefit1Title"
+                      >
+                        ბიბლიოთეკა 24/7
+                      </div>
+                      <div
+                        style="font-size: 12px; color: var(--text2)"
+                        data-i18n="benefit1Desc"
+                      >
+                        შეუზღუდავი ციფრული რესურსები
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    style="display: flex; gap: 12px; align-items: flex-start"
+                  >
+                    <span style="font-size: 20px">🗳️</span>
+                    <div>
+                      <div
+                        style="font-size: 14px; font-weight: 600"
+                        data-i18n="benefit2Title"
+                      >
+                        ინიციატივების გაგზავნა
+                      </div>
+                      <div
+                        style="font-size: 12px; color: var(--text2)"
+                        data-i18n="benefit2Desc"
+                      >
+                        ღონისძიებების ინიციირება
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    style="display: flex; gap: 12px; align-items: flex-start"
+                  >
+                    <span style="font-size: 20px">🏆</span>
+                    <div>
+                      <div
+                        style="font-size: 14px; font-weight: 600"
+                        data-i18n="benefit3Title"
+                      >
+                        გუნდის რეგისტრაცია
+                      </div>
+                      <div
+                        style="font-size: 12px; color: var(--text2)"
+                        data-i18n="benefit3Desc"
+                      >
+                        ჩემპიონატებსა და კლუბებში გაწევრება
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    style="display: flex; gap: 12px; align-items: flex-start"
+                  >
+                    <span style="font-size: 20px">💼</span>
+                    <div>
+                      <div
+                        style="font-size: 14px; font-weight: 600"
+                        data-i18n="benefit4Title"
+                      >
+                        კარიერული სერვისი
+                      </div>
+                      <div
+                        style="font-size: 12px; color: var(--text2)"
+                        data-i18n="benefit4Desc"
+                      >
+                        კომპანიებთან პირდაპირი კავშირი
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ADMIN -->
+          <section class="section" id="sec-admin">
+            <div class="section-header">
+              <h2 data-i18n="adminTitle">⚙️ ადმინ პანელი</h2>
+              <p data-i18n="adminDesc">
+                მართეთ მომხმარებლები, ინიციატივები, ღონისძიებები.
+              </p>
+            </div>
+            <div class="admin-banner">
+              <span style="font-size: 20px">⚠️</span>
+              <div>
+                <strong data-i18n="restrictedZone">შეზღუდული ზონა</strong> —
+                <span data-i18n="allActionsLogged"
+                  >ყველა მოქმედება ლოგირდება.</span
+                >
+              </div>
+            </div>
+            <div class="tabs" id="adminTabs">
+              <div
+                class="tab active"
+                onclick="switchAdminTab('users')"
+                data-i18n="adminUsers"
+              >
+                👥 მომხმარებლები
+              </div>
+              <div class="tab" onclick="switchAdminTab('initiatives')">
+                <span data-i18n="adminInitiatives">🗳️ ინიციატივები</span
+                ><span
+                  id="adminInitCount"
+                  class="nav-badge"
+                  style="display: none; margin-left: 4px"
+                  >0</span
+                >
+              </div>
+              <div
+                class="tab"
+                onclick="switchAdminTab('chat')"
+                data-i18n="adminChat"
+              >
+                💬 ჩატი
+              </div>
+              <div
+                class="tab"
+                onclick="switchAdminTab('events')"
+                data-i18n="adminEvents"
+              >
+                📅 ღონისძიებები
+              </div>
+              <div class="tab" onclick="switchAdminTab('polls')" data-i18n="adminPolls">
+                📊 გამოკითხვები
+              </div>
+              <div class="tab" onclick="switchAdminTab('vacancies')" data-i18n="adminVacancies">
+                💼 ვაკანსიები
+              </div>
+              <div class="tab" onclick="switchAdminTab('sponsors')" data-i18n="adminSponsors">
+                🤝 სპონსორები
+              </div>
+              <div class="tab" onclick="switchAdminTab('exchange')" data-i18n="adminExchange">
+                🌍 გაცვლითი
+              </div>
+              <div class="tab" onclick="switchAdminTab('feedback')" data-i18n="adminFeedback">
+                📮 გამოხმაურება
+              </div>
+              <div class="tab" onclick="switchAdminTab('orders')" data-i18n="adminOrders">
+                🛍️ შეკვეთები
+              </div>
+              <div class="tab" onclick="switchAdminTab('stories')" data-i18n="adminStories">
+                📸 სთორი
+              </div>
+            </div>
+            <div class="tab-panel active" id="adminTab-users">
+              <div class="card">
+                <div class="card-title" data-i18n="registeredUsers">
+                  რეგისტრირებული მომხმარებლები
+                </div>
+                <div style="overflow-x: auto; margin-top: 12px">
+                  <table class="data-table" id="adminUserTable">
+                    <thead>
+                      <tr>
+                        <th data-i18n="thUser">მომხმარებელი</th>
+                        <th data-i18n="thEmail">ელ-ფოსტა</th>
+                        <th data-i18n="thRole">როლი</th>
+                        <th data-i18n="thAccountStatus">სტატუსი</th>
+                        <th data-i18n="thAlteVerified">Alte Verified</th>
+                        <th data-i18n="thAction">მოქმედება</th>
+                      </tr>
+                    </thead>
+                    <tbody id="adminUserBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <div class="tab-panel" id="adminTab-initiatives">
+              <div class="card">
+                <div class="card-title" data-i18n="studentInitiativesTitle">
+                  🗳️ სტუდენტური ინიციატივები
+                </div>
+                <div class="card-subtitle" data-i18n="reviewApproveReject">
+                  განიხილეთ, დაამტკიცეთ ან უარყავით
+                </div>
+                <div
+                  id="adminInitFeed"
+                  style="
+                    display: flex;
+                    flex-direction: column;
+                    gap: 14px;
+                    margin-top: 12px;
+                  "
+                ></div>
+              </div>
+            </div>
+            <div class="tab-panel" id="adminTab-chat">
+              <div class="card">
+                <div class="card-title" data-i18n="chatMonitoring">
+                  💬 ჩატის მონიტორინგი
+                </div>
+                <div
+                  id="adminChatLog"
+                  style="
+                    max-height: 400px;
+                    overflow-y: auto;
+                    margin-top: 12px;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 10px;
+                  "
+                ></div>
+              </div>
+            </div>
+            <div class="tab-panel" id="adminTab-events">
+              <div class="bento bento-2">
+                <div class="card">
+                  <div class="card-title" data-i18n="createEvent">
+                    📅 ღონისძიების შექმნა
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" data-i18n="eventNameLabel"
+                      >სახელი</label
+                    ><input
+                      type="text"
+                      class="form-input"
+                      id="eventTitle"
+                      data-i18n-placeholder="eventNamePlaceholder"
+                      placeholder="მაგ. კალათბურთის ჩემპიონატი!"
+                    />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" data-i18n="descriptionLabel"
+                      >აღწერა</label
+                    ><textarea
+                      class="form-input"
+                      id="eventDesc"
+                      data-i18n-placeholder="eventDescPlaceholder"
+                      placeholder="ღონისძიების დეტალები..."
+                      style="min-height: 80px"
+                    ></textarea>
+                  </div>
+                  <div class="bento bento-2" style="gap: 10px">
+                    <div class="form-group" style="margin-bottom: 0">
+                      <label class="form-label" data-i18n="dateLabel"
+                        >თარიღი</label
+                      ><input type="date" class="form-input" id="eventDate" />
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0">
+                      <label class="form-label" data-i18n="typeLabel"
+                        >ტიპი</label
+                      ><select class="form-select" id="eventType">
+                        <option value="general" data-i18n="general">
+                          ზოგადი
+                        </option>
+                        <option value="verified" data-i18n="verifiedOnly">
+                          მხოლოდ ვერიფიცირებული
+                        </option>
+                        <option value="sport" data-i18n="sport">
+                          სპორტული
+                        </option>
+                      </select>
+                    </div>
+                  </div>
+                  <button
+                    class="btn btn-primary"
+                    style="width: 100%; margin-top: 16px"
+                    onclick="createAdminEvent()"
+                    data-i18n="publishEventBtn"
+                  >
+                    📅 ღონისძიების გამოქვეყნება
+                  </button>
+                </div>
+                <div class="card">
+                  <div class="card-title" data-i18n="publishedEvents">
+                    გამოქვეყნებული ღონისძიებები
+                  </div>
+                  <div id="adminEventList" style="margin-top: 8px"></div>
+                </div>
+              </div>
+            </div>
+            <div class="tab-panel" id="adminTab-polls">
+              <div class="card">
+                <div class="card-title" data-i18n="createPoll">📊 გამოკითხვის შექმნა</div>
+                <div class="form-group">
+                  <label class="form-label" data-i18n="pollQuestionLabel">კითხვა *</label>
+                  <input type="text" class="form-input" id="pollQuestion" placeholder="თქვენი კითხვა..." />
+                </div>
+                <div id="pollOptionsInputs">
+                  <div class="form-group poll-option-row">
+                    <label class="form-label">1.</label>
+                    <input type="text" class="form-input poll-option-input" placeholder="ვარიანტი 1" />
+                  </div>
+                  <div class="form-group poll-option-row">
+                    <label class="form-label">2.</label>
+                    <input type="text" class="form-input poll-option-input" placeholder="ვარიანტი 2" />
+                  </div>
+                </div>
+                <button class="btn btn-ghost btn-sm" onclick="addPollOptionInput()" data-i18n="addPollOption">+ ვარიანტი</button>
+                <button class="btn btn-primary" style="width: 100%; margin-top: 16px" onclick="publishPoll()" data-i18n="publishPollBtn">📊 გამოქვეყნება</button>
+                <div class="card-title" style="margin-top: 24px" data-i18n="activePolls">აქტიური გამოკითხვები</div>
+                <div id="adminPollsList" style="margin-top: 12px"></div>
+              </div>
+            </div>
+            <div class="tab-panel" id="adminTab-vacancies">
+              <div class="card">
+                <div class="card-title" data-i18n="vacancyApplicationsAdmin">ვაკანსიები და განაცხადები</div>
+                <div id="adminVacanciesPanel" style="margin-top: 12px"></div>
+              </div>
+            </div>
+            <div class="tab-panel" id="adminTab-sponsors">
+              <div class="bento bento-2">
+                <div class="card">
+                  <div class="card-title" data-i18n="addSponsorTitle">
+                    🤝 სპონსორის დამატება
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" data-i18n="sponsorNameLabel"
+                      >სახელი *</label
+                    >
+                    <input type="text" class="form-input" id="sponsorName" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" data-i18n="sponsorLogoLabel"
+                      >ლოგო *</label
+                    >
+                    <input
+                      type="file"
+                      class="form-input"
+                      id="sponsorLogoInput"
+                      accept="image/*"
+                      onchange="handleSponsorLogo(event)"
+                    />
+                    <div id="sponsorLogoPreview" class="logo-preview"></div>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" data-i18n="sponsorDescLabel"
+                      >აღწერა</label
+                    >
+                    <textarea
+                      class="form-input"
+                      id="sponsorDesc"
+                      style="min-height: 70px"
+                    ></textarea>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" data-i18n="sponsorUrlLabel"
+                      >ვებსაიტის ბმული</label
+                    >
+                    <input
+                      type="url"
+                      class="form-input"
+                      id="sponsorUrl"
+                      placeholder="https://..."
+                    />
+                  </div>
+                  <button
+                    class="btn btn-primary"
+                    style="width: 100%; margin-top: 8px"
+                    onclick="addSponsor()"
+                    data-i18n="addSponsorBtn"
+                  >
+                    🤝 დამატება
+                  </button>
+                </div>
+                <div class="card">
+                  <div class="card-title" data-i18n="currentSponsors">
+                    მიმდინარე სპონსორები
+                  </div>
+                  <div id="adminSponsorsList" style="margin-top: 8px"></div>
+                </div>
+              </div>
+            </div>
+            <div class="tab-panel" id="adminTab-exchange">
+              <div class="card">
+                <div class="card-title" data-i18n="manageExchange">
+                  🌍 გაცვლითი პროგრამები
+                </div>
+                <div class="card-subtitle" data-i18n="manageExchangeSub">
+                  დაამატე ან წაშალე პროგრამები
+                </div>
+                <div id="adminExchangeList" style="margin-top: 12px"></div>
+              </div>
+            </div>
+            <div class="tab-panel" id="adminTab-feedback">
+              <div class="card">
+                <div class="card-title" data-i18n="feedbackInbox">
+                  📮 მიღებული გამოხმაურება
+                </div>
+                <div id="adminFeedbackList" style="margin-top: 12px"></div>
+              </div>
+            </div>
+            <div class="tab-panel" id="adminTab-orders">
+              <div class="card">
+                <div class="card-title" data-i18n="ordersInbox">
+                  🛍️ მაღაზიის შეკვეთები
+                </div>
+                <div id="adminOrdersList" style="margin-top: 12px"></div>
+              </div>
+            </div>
+            <div class="tab-panel" id="adminTab-stories">
+              <div class="bento bento-2">
+                <div class="card">
+                  <div class="card-title" data-i18n="addStoryTitle">
+                    📸 სთორის დამატება
+                  </div>
+                  <div class="card-subtitle" data-i18n="addStorySub">
+                    ფოტო ან ვიდეო (15 წამიანი, 24 საათით)
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" data-i18n="storyMediaLabel"
+                      >ფოტო / ვიდეო *</label
+                    >
+                    <input
+                      type="file"
+                      class="form-input"
+                      id="storyMediaInput"
+                      accept="image/*,video/*"
+                      onchange="handleStoryMedia(event)"
+                    />
+                    <div id="storyMediaPreview" class="story-admin-preview"></div>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      id="storyClearDraftBtn"
+                      style="display: none; margin-top: 8px"
+                      onclick="clearStoryDraft()"
+                      data-i18n="storyClearDraft"
+                    >
+                      გასუფთავება
+                    </button>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" data-i18n="storyCaptionLabel"
+                      >სათაური (არასავალდებულო)</label
+                    >
+                    <input
+                      type="text"
+                      class="form-input"
+                      id="storyCaption"
+                      data-i18n-placeholder="storyCaptionPlaceholder"
+                      placeholder="მაგ. ახალი ღონისძიება!"
+                    />
+                  </div>
+                  <button
+                    class="btn btn-primary"
+                    style="width: 100%"
+                    onclick="publishStory()"
+                    data-i18n="publishStoryBtn"
+                  >
+                    📸 გამოქვეყნება
+                  </button>
+                </div>
+                <div class="card">
+                  <div class="card-title" data-i18n="activeStories">
+                    აქტიური სთორი
+                  </div>
+                  <div id="adminStoriesList" style="margin-top: 8px"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- STORY VIEWER -->
+    <div class="story-viewer" id="storyViewer">
+      <div class="story-viewer-top">
+        <div class="story-viewer-progress" id="storyProgressBars"></div>
+      </div>
+      <button
+        type="button"
+        class="story-viewer-mute"
+        id="storyViewerMuteBtn"
+        onclick="toggleStoryMute()"
+        style="display: none"
+        aria-label="Mute"
+      >
+        🔊
+      </button>
+      <button
+        type="button"
+        class="story-viewer-close"
+        onclick="closeStoryViewer()"
+        aria-label="Close"
+      >
+        ✕
+      </button>
+      <div class="story-viewer-body" id="storyViewerBody"></div>
+      <div class="story-viewer-caption" id="storyViewerCaption"></div>
+      <button
+        type="button"
+        class="story-tap-zone story-tap-prev"
+        onclick="storyViewerPrev()"
+        aria-label="Previous"
+      ></button>
+      <button
+        type="button"
+        class="story-tap-zone story-tap-next"
+        onclick="storyViewerNext()"
+        aria-label="Next"
+      ></button>
+    </div>
+
+    <!-- DAILY BONUS POPUP -->
+    <div class="daily-bonus-overlay" id="dailyBonusOverlay">
+      <div class="daily-bonus-card">
+        <div class="daily-flame-wrap">
+          <div class="daily-flame" id="dailyFlame">🔥</div>
+        </div>
+        <div class="daily-bonus-title" data-i18n="dailyBonusTitle">
+          ყოველდღიური ბონუსი!
+        </div>
+        <div class="daily-bonus-streak-row">
+          <span class="daily-bonus-streak-label" data-i18n="streakLabel"
+            >ზედიზედ</span
+          >
+          <span class="daily-bonus-streak" id="dailyBonusStreak">1 დღე</span>
+        </div>
+        <div class="daily-bonus-reward" id="dailyBonusReward">+1 🪙</div>
+        <div class="daily-bonus-msg" data-i18n="dailyBonusKeep">
+          ყოველდღე შემოდი, რომ ცეცხლი არ ჩაქრეს 🔥
+        </div>
+        <button
+          class="btn btn-primary"
+          style="width: 100%; margin-top: 6px"
+          onclick="closeDailyBonus()"
+          data-i18n="dailyBonusClose"
+        >
+          მაგარია! 🔥
+        </button>
+      </div>
+    </div>
+
+    <!-- VACANCY APPLY MODAL -->
+    <div class="modal-overlay" id="vacancyApplyModal">
+      <div class="modal" style="max-width: 520px; position: relative">
+        <div class="modal-title" data-i18n="applyVacancy">ვაკანსიაზე განაცხადი</div>
+        <div class="modal-sub" id="vacancyApplyTitle"></div>
+        <input type="hidden" id="vacancyApplyId" />
+        <div class="form-group">
+          <label class="form-label" data-i18n="cvLabel">CV (ტექსტი ან ბმული) *</label>
+          <textarea class="form-input" id="applyCv" style="min-height: 100px" placeholder="გამოცდილება, განათლება..."></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label" data-i18n="coverLetterLabel">სამოტივაციო წერილი *</label>
+          <textarea class="form-input" id="applyCover" style="min-height: 100px"></textarea>
+        </div>
+        <button class="btn btn-primary" style="width: 100%" onclick="submitVacancyApplication()" data-i18n="submitApplicationBtn">გაგზავნა</button>
+        <button class="btn btn-ghost" style="width: 100%; margin-top: 8px" onclick="closeVacancyApplyModal()">დახურვა</button>
+      </div>
+    </div>
+
+    <!-- AUTH MODAL -->
+    <div class="modal-overlay" id="authModal">
+      <div class="modal" style="position: relative">
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm auth-modal-back"
+          onclick="closeAuthModal()"
+          data-i18n="authBackBtn"
+        >
+          ← უკან
+        </button>
+        <div style="text-align: center; margin-bottom: 20px">
+          <div
+            class="logo-mark"
+            style="width: 50px; height: 50px; font-size: 22px; margin: 0 auto"
+          >
+            <img style="height: 30px" src="alte.png" alt="alte" />
+          </div>
+        </div>
+        <div class="tabs" id="authTabs" style="margin-bottom: 20px">
+          <div
+            class="tab active"
+            onclick="switchAuthTab('login')"
+            data-i18n="loginTab"
+          >
+            შესვლა
+          </div>
+          <div
+            class="tab"
+            onclick="switchAuthTab('register')"
+            data-i18n="registerTab"
+          >
+            რეგისტრაცია
+          </div>
+        </div>
+        <div class="tab-panel active" id="authPanel-login">
+          <div class="modal-title" data-i18n="welcomeBack">
+            კეთილი იყოს დაბრუნება
+          </div>
+          <div class="modal-sub" data-i18n="loginToAlte">
+            შედით Alte University-ის ანგარიშზე
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="emailLabel">ელ-ფოსტა</label
+            ><input
+              type="email"
+              class="form-input"
+              id="loginEmail"
+              placeholder="you@example.com"
+            />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="passwordLabel">პაროლი</label
+            ><input
+              type="password"
+              class="form-input"
+              id="loginPassword"
+              placeholder="••••••••"
+            />
+          </div>
+          <button
+            class="btn btn-primary"
+            style="width: 100%"
+            onclick="handleLogin()"
+            data-i18n="loginArrow"
+          >
+            შესვლა →
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm auth-forgot-link"
+            style="width: 100%; margin-top: 10px"
+            onclick="handleForgotPassword()"
+            data-i18n="forgotPassword"
+          >
+            პაროლის აღდგენა
+          </button>
+        </div>
+        <div class="tab-panel" id="authPanel-register">
+          <div class="modal-title" data-i18n="joinAlte">
+            Alte University-ში გაწევრება
+          </div>
+          <div class="modal-sub" data-i18n="createPortalAccount">
+            შექმენით სტუდენტური პორტალის ანგარიში
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="fullNameLabel"
+              >სახელი და გვარი</label
+            ><input
+              type="text"
+              class="form-input"
+              id="regName"
+              data-i18n-placeholder="fullNamePlaceholder"
+              placeholder="თქვენი სახელი და გვარი"
+            />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="emailLabel">ელ-ფოსტა</label
+            ><input
+              type="email"
+              class="form-input"
+              id="regEmail"
+              placeholder="you@example.com"
+            />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="passwordLabel">პაროლი</label
+            ><input
+              type="password"
+              class="form-input"
+              id="regPassword"
+              data-i18n-placeholder="minCharsPlaceholder"
+              placeholder="მინ. 6 სიმბოლო"
+            />
+          </div>
+          <button
+            class="btn btn-primary"
+            style="width: 100%"
+            onclick="handleRegister()"
+            data-i18n="createAccountArrow"
+          >
+            ანგარიშის შექმნა →
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            style="width: 100%; margin-top: 10px"
+            onclick="closeAuthModal()"
+            data-i18n="authBackBtn"
+          >
+            ← უკან
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CANTEEN MODAL -->
+    <div class="modal-overlay" id="canteenModal">
+      <div
+        class="modal"
+        style="
+          max-width: 520px;
+          position: relative;
+          max-height: 90vh;
+          overflow-y: auto;
+        "
+      >
+        <div style="font-size: 36px; text-align: center; margin-bottom: 4px">
+          🍽️
+        </div>
+        <div class="modal-title" data-i18n="canteenTitle">სასადილოს მენიუ</div>
+        <div class="modal-sub" data-i18n="canteenSub">
+          დღევანდელი კერძები • ქართული და საერთაშორისო სამზარეულო
+        </div>
+        <div style="margin-top: 8px">
+          <div
+            style="
+              font-size: 12px;
+              text-transform: uppercase;
+              letter-spacing: 0.1em;
+              color: var(--text3);
+              margin-bottom: 12px;
+              font-family: &quot;Syne&quot;, sans-serif;
+              font-weight: 600;
+            "
+            data-i18n="saladsSection"
+          >
+            🥗 სალათები
+          </div>
+          <div class="menu-item">
+            <div class="menu-item-info">
+              <div class="menu-item-name" data-i18n="salad1Name">
+                ფხალის ასორტი
+              </div>
+              <div class="menu-item-desc" data-i18n="salad1Desc">
+                ისპანახი, ჭარხალი და კაკლის რულეტი
+              </div>
+            </div>
+            <span class="cal-badge">180 kcal</span>
+          </div>
+          <div class="menu-item">
+            <div class="menu-item-info">
+              <div class="menu-item-name" data-i18n="salad2Name">
+                ცეზარის სალათი
+              </div>
+              <div class="menu-item-desc" data-i18n="salad2Desc">
+                სალათი, კრუტონი, პარმეზანი
+              </div>
+            </div>
+            <span class="cal-badge">220 kcal</span>
+          </div>
+          <div
+            style="
+              font-size: 12px;
+              text-transform: uppercase;
+              letter-spacing: 0.1em;
+              color: var(--text3);
+              margin: 18px 0 12px;
+              font-family: &quot;Syne&quot;, sans-serif;
+              font-weight: 600;
+            "
+            data-i18n="mainCourseSection"
+          >
+            🍲 მთავარი კერძი
+          </div>
+          <div class="menu-item">
+            <div class="menu-item-info">
+              <div class="menu-item-name" data-i18n="main1Name">
+                ჩახოხბილი ⭐
+              </div>
+              <div class="menu-item-desc" data-i18n="main1Desc">
+                ქათამი პომიდვრით და მწვანილებით
+              </div>
+            </div>
+            <span class="cal-badge">490 kcal</span>
+          </div>
+          <div class="menu-item">
+            <div class="menu-item-info">
+              <div class="menu-item-name" data-i18n="main2Name">
+                ხინკალი (x5)
+              </div>
+              <div class="menu-item-desc" data-i18n="main2Desc">
+                ხორცის შიგთავსი და ბულიონი
+              </div>
+            </div>
+            <span class="cal-badge">420 kcal</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LIGHTBOX -->
+    <div class="lightbox-overlay" id="lightboxOverlay">
+      <div class="lightbox-inner" id="lightboxInner">
+        <button class="lightbox-close" onclick="closeLightbox()">✕</button>
+        <button
+          class="lightbox-arrow lb-prev"
+          id="lbPrev"
+          onclick="lbNavigate(-1)"
+        >
+          ‹
+        </button>
+        <button
+          class="lightbox-arrow lb-next"
+          id="lbNext"
+          onclick="lbNavigate(1)"
+        >
+          ›
+        </button>
+        <div style="position: absolute; inset: 0; overflow: hidden">
+          <div class="lightbox-track" id="lbTrack"></div>
+        </div>
+        <div class="lightbox-thumbstrip" id="lbThumbStrip"></div>
+        <div class="lightbox-counter" id="lbCounter">
+          <div class="lb-dots" id="lbDots"></div>
+          <span
+            id="lbCounterText"
+            style="font-size: 12px; color: rgba(255, 255, 255, 0.5)"
+          ></span>
+        </div>
+      </div>
+    </div>
+    <div class="modal-overlay" id="userProfileModal">
+      <div
+        class="modal"
+        style="
+          max-width: 480px;
+          position: relative;
+          max-height: 90vh;
+          overflow-y: auto;
+        "
+      >
+        <div id="userProfileModalContent">
+          <div style="text-align: center; padding: 40px">
+            <div class="spinner"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast-container" id="toastContainer"></div>
+    <script src="script.js"></script>
+  </body>
+</html>
